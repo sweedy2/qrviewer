@@ -88,7 +88,9 @@
   <div class="qr-box"><canvas id="qrCanvas"></canvas></div>
   <div class="qr-link" id="qrLinkText"></div>
   <div class="qr-actions">
-    <button class="btn primary" id="copyLinkBtn" type="button">Copiar enlace</button>
+    <!-- NUEVO BOTÓN PARA ABRIR EL ENLACE -->
+    <button class="btn primary" id="openLinkBtn" type="button">Abrir enlace</button>
+    <button class="btn" id="copyLinkBtn" type="button">Copiar enlace</button>
     <button class="btn" id="closeQrBtn" type="button">Cerrar / Otra imagen</button>
   </div>
 </div>
@@ -104,15 +106,15 @@
   const qrLinkText = document.getElementById('qrLinkText');
   const copyLinkBtn= document.getElementById('copyLinkBtn');
   const closeQrBtn = document.getElementById('closeQrBtn');
+  const openLinkBtn= document.getElementById('openLinkBtn'); // <-- Referencia al nuevo botón
 
   // ========== TU API KEY DE IMGBB ==========
   const IMGBB_API_KEY = '0ec6f5962d7da99adf04acca7686df7f';
   // =========================================
 
-  const MAX_MB = 32; // ImgBB permite hasta 32MB en cuentas gratuitas
+  const MAX_MB = 32;
   const TYPES = ['image/jpeg','image/png'];
 
-  // Función para subir a ImgBB
   async function uploadToImgBB(file) {
     const formData = new FormData();
     formData.append('image', file);
@@ -128,7 +130,6 @@
     }
 
     const data = await response.json();
-    // ImgBB devuelve la URL pública de la imagen en data.data.url
     return data.data.url;
   }
 
@@ -211,6 +212,14 @@
   ['dragover','drop'].forEach(evt =>
     window.addEventListener(evt, e => e.preventDefault())
   );
+
+  // Lógica del nuevo botón "Abrir enlace"
+  openLinkBtn.addEventListener('click', () => {
+    const link = qrLinkText.textContent;
+    if(link) {
+      window.open(link, '_blank'); // Abre el enlace en una pestaña nueva
+    }
+  });
 
   copyLinkBtn.addEventListener('click', async () => {
     const text = qrLinkText.textContent || '';
