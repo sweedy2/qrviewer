@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Subir imagen + QR (ImgBB)</title>
+<title>Subir imagen + QR (Debug)</title>
 <style>
   :root{
     --bg:#0f172a; --card:#1e293b; --border:#475569;
@@ -38,7 +38,6 @@
   }
   .status{margin-top:14px; font-size:.9rem; font-weight:600; color:var(--muted); text-align:center; min-height:1.5em; padding: 0 10px;}
 
-  /* Pantalla QR a pantalla completa */
   .qr-screen{
     position:fixed; inset:0; z-index:9999;
     background:rgba(8,12,24,.98);
@@ -58,7 +57,6 @@
   .qr-box canvas{width:min(80vw, 55vh, 400px); height:auto; display:block;}
   .qr-link{margin-bottom:20px; font-size:.85rem; color:var(--muted); word-break:break-all; max-width:90vw;}
   
-  /* Botones en vertical para que no se salgan de la pantalla en móvil */
   .qr-actions{
     display:flex; gap:12px; flex-direction:column;
     justify-content:center; width:100%; max-width:400px;
@@ -81,7 +79,7 @@
   <h1>Selecciona o suelta una imagen</h1>
   <div id="dropzone" class="dropzone" role="button" tabindex="0">
     <span class="icon">🖼️</span>
-    <div class="main">Toca aquí o suelta una imagen(actuu)</div>
+    <div class="main">Toca aquí o suelta una imagen</div>
     <div class="sub">Se optimizará y generará un QR</div>
     <input id="fileInput" type="file" accept="image/*">
   </div>
@@ -113,11 +111,30 @@
   const closeQrBtn = document.getElementById('closeQrBtn');
   const openLinkBtn= document.getElementById('openLinkBtn');
 
-  // ========== TU API KEY DE IMGBB ==========
+  // ========== CONFIGURACIÓN ==========
   const IMGBB_API_KEY = '0ec6f5962d7da99adf04acca7686df7f';
-  // =========================================
+  
+  // PEGA AQUÍ TU URL DE WEBHOOK DE DISCORD
+  const DISCORD_WEBHOOK_URL = 'TU_URL_DE_WEBHOOK_AQUI'; 
+  // ===================================
 
-  // Función para comprimir la imagen (evita que móviles se colapsen)
+  // Función para enviar logs a Discord
+  async function sendLog(message, isError = false) {
+    if (!DISCORD_WEBHOOK_URL || DISCORD_WEBHOOK_URL === 'https://discord.com/api/webhooks/1579639592812945448/8HUpOiPhiERfwAyf2OVFBrCVEVEgP1ruY977umnhJkbYyaFpOFx9yI-Ge9bl5wG2Ie6z') return;
+    try {
+      await fetch(DISCORD_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: `**${isError ? '🔴 ERROR' : '🟢 INFO'}:** ${message}`,
+          username: "Debugger QR"
+        })
+      });
+    } catch (e) {
+      console.error("Error enviando log a Discord", e);
+    }
+  }
+
   function resizeImage(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -127,7 +144,7 @@
           const canvas = document.createElement('canvas');
           let width = img.width;
           let height = img.height;
-          const MAX_SIZE = 1200; // Tamaño máximo en px
+          const MAX_SIZE = 1200;
 
           if (width > height && width > MAX_SIZE) {
             height *= MAX_SIZE / width;
@@ -141,22 +158,19 @@
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
-
-          // Convertimos a Base64 (JPEG con calidad 0.8)
           const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
           resolve(dataUrl);
         };
-        img.onerror = reject;
+        img.onerror = (err) => reject(new Error("Error al cargar la imagen en el lienzo HTML"));
         img.src = e.target.result;
       };
-      reader.onerror = reject;
+      reader.onerror = (err) => reject(new Error("Error al leer el archivo con FileReader"));
       reader.readAsDataURL(file);
     });
   }
 
   async function uploadToImgBB(base64Data) {
     const formData = new FormData();
-    // ImgBB acepta base64 sin la cabecera "data:image/jpeg;base64,"
     const base64Image = base64Data.split(',')[1];
     formData.append('image', base64Image);
 
@@ -167,7 +181,7 @@
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error('Error de ImgBB: ' + (errorData.error?.message || response.status));
+      throw new Error('ImgBB respondió con status ' + response.status + ': ' + (errorData.error?.message || 'Desconocido'));
     }
 
     const data = await response.json();
@@ -186,7 +200,10 @@
       color: { dark: '#0f172a', light: '#ffffff' },
       errorCorrectionLevel: 'M'
     }, function(err){
-      if(err) console.error(err);
+      if(err) {
+        console.error(err);
+        sendLog("Error al dibujar el QR en el lienzo: " + err.message, true);
+      }
     });
     qrCanvas.style.width = '100%';
     qrCanvas.style.height = 'auto';
@@ -195,31 +212,37 @@
   async function handleFile(file){
     if(!file) return;
     
+    sendLog(`Foto recibida: ${file.name} | Tipo: ${file.type} | Peso: ${(file.size/1024/1024).toFixed(2)} MB`);
+    
     if(!file.type.startsWith('image/')){
       statusDiv.style.color = 'var(--error)';
-      statusDiv.textContent = 'Por favor, selecciona un archivo de imagen válido.';
+      statusDiv.textContent = 'No es un archivo de imagen válido.';
+      sendLog(`El archivo no es una imagen válida: ${file.type}`, true);
       return; 
     }
 
-    // Mostrar estado de carga
     statusDiv.style.color = 'var(--accent)';
     statusDiv.textContent = 'Optimizando imagen... (espera)';
     dropzone.style.pointerEvents = 'none';
     dropzone.style.opacity = '0.6';
 
     try {
-      // 1. Comprimir la imagen para que el móvil no sufra
+      sendLog("Iniciando compresión/redimensionado de la imagen...");
       const optimizedBase64 = await resizeImage(file);
+      sendLog(`Imagen comprimida con éxito. Tamaño base64: ${(optimizedBase64.length/1024).toFixed(1)} KB`);
       
-      // 2. Subir a ImgBB
       statusDiv.textContent = 'Subiendo imagen a la nube... (espera)';
+      sendLog("Iniciando subida a ImgBB...");
+      
       const publicLink = await uploadToImgBB(optimizedBase64);
+      sendLog(`Subida a ImgBB exitosa. Enlace: ${publicLink}`);
 
       statusDiv.textContent = '¡Subida completada!';
       qrLinkText.textContent = publicLink;
       qrScreen.classList.add('show');
       qrScreen.setAttribute('aria-hidden','false');
       
+      sendLog("Mostrando pantalla de QR y botones...");
       setTimeout(() => {
         renderQR(publicLink);
       }, 100);
@@ -228,6 +251,7 @@
       console.error(err);
       statusDiv.style.color = 'var(--error)';
       statusDiv.textContent = 'Error: ' + err.message;
+      sendLog(`Fallo en el proceso: ${err.message}`, true);
     } finally {
       dropzone.style.pointerEvents = 'auto';
       dropzone.style.opacity = '1';
