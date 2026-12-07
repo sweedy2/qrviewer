@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Subir imagen + QR (Fiable)</title>
+<title>Subir imagen + QR (Fiableeee)</title>
 <style>
   :root{
     --bg:#0f172a; --card:#1e293b; --border:#475569;
@@ -45,7 +45,7 @@
     border-radius: 8px;
     height: 100px;
     overflow-y: auto;
-    display: none; /* Oculto por defecto, se enciende si hay errores o actividad */
+    display: none;
     border: 1px solid #333;
   }
 
@@ -90,7 +90,8 @@
     <span class="icon">🖼️</span>
     <div class="main">Toca aquí o suelta una imagen</div>
     <div class="sub">Cualquier formato de imagen</div>
-    <input id="fileInput" type="file" accept="image/*">
+    <!-- Añadimos onchange directamente en el HTML para saltar bloqueos del móvil -->
+    <input id="fileInput" type="file" accept="image/*" onchange="window.procesarImagenMovil(event)">
   </div>
   
   <div id="status" class="status"></div>
@@ -129,8 +130,8 @@
   const IMGBB_API_KEY = '0ec6f5962d7da99adf04acca7686df7f';
   // =========================================
 
-  // Función para escribir en la consola visible de la pantalla
-  function log(msg, isError = false) {
+  // Función de log global
+  window.logDebug = function(msg, isError = false) {
     debugConsole.style.display = 'block';
     const time = new Date().toLocaleTimeString();
     const color = isError ? 'var(--error)' : '#0f0';
@@ -140,7 +141,7 @@
 
   function renderQR(text){
     if(typeof QRCode === 'undefined'){
-      log("Error: Librería QRCode no cargada", true);
+      window.logDebug("Error: Librería QRCode no cargada", true);
       return;
     }
     QRCode.toCanvas(qrCanvas, text, {
@@ -149,25 +150,24 @@
       color: { dark: '#0f172a', light: '#ffffff' },
       errorCorrectionLevel: 'M'
     }, function(err){
-      if(err) log("Error dibujando QR: " + err.message, true);
+      if(err) window.logDebug("Error dibujando QR: " + err.message, true);
     });
     qrCanvas.style.width = '100%';
     qrCanvas.style.height = 'auto';
   }
 
-  // Subida directa (sin tocar el archivo con Canvas para no colapsar el móvil)
   async function uploadToImgBB(file) {
-    log("Preparando envío a ImgBB...");
+    window.logDebug("Preparando envío a ImgBB...");
     const formData = new FormData();
     formData.append('image', file);
 
-    log("Iniciando petición a la API...");
+    window.logDebug("Iniciando petición a la API...");
     const response = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, {
       method: 'POST',
       body: formData
     });
 
-    log("Respuesta recibida del servidor (Status: " + response.status + ")");
+    window.logDebug("Respuesta recibida del servidor (Status: " + response.status + ")");
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -175,17 +175,22 @@
     }
 
     const data = await response.json();
-    log("Enlace obtenido con éxito.");
+    window.logDebug("Enlace obtenido con éxito.");
     return data.data.url;
   }
 
-  async function handleFile(file){
-    if(!file) return;
+  // Hacemos la función de procesar global para que el onchange del HTML pueda verla
+  window.procesarImagenMovil = async function(event) {
+    const file = event.target.files[0];
+    if(!file) {
+      window.logDebug("El evento se disparó pero no hay archivo.", true);
+      return;
+    }
     
-    log(`Archivo: ${file.name} (${(file.size/1024/1024).toFixed(2)} MB)`);
+    window.logDebug(`¡Archivo detectado!: ${file.name} (${(file.size/1024/1024).toFixed(2)} MB)`);
     
     if(!file.type.startsWith('image/')){
-      log("El archivo no es una imagen.", true);
+      window.logDebug("El archivo no es una imagen.", true);
       statusDiv.style.color = 'var(--error)';
       statusDiv.textContent = 'No es una imagen válida.';
       return; 
@@ -202,37 +207,33 @@
       statusDiv.textContent = '¡Subida completada!';
       qrLinkText.textContent = publicLink;
       
-      log("Abriendo pantalla de QR...");
+      window.logDebug("Abriendo pantalla de QR...");
       qrScreen.classList.add('show');
       qrScreen.setAttribute('aria-hidden','false');
       
       setTimeout(() => { renderQR(publicLink); }, 100);
 
     } catch (err) {
-      log("FALLO: " + err.message, true);
+      window.logDebug("FALLO: " + err.message, true);
       statusDiv.style.color = 'var(--error)';
       statusDiv.textContent = 'Error: ' + err.message;
     } finally {
       dropzone.style.pointerEvents = 'auto';
       dropzone.style.opacity = '1';
-      fileInput.value = '';
+      // No reseteamos el input para evitar bugs en iOS, lo hacemos al cerrar
     }
-  }
+  };
 
   function closeQr(){
     qrScreen.classList.remove('show');
     qrScreen.setAttribute('aria-hidden','true');
     statusDiv.textContent = '';
+    fileInput.value = ''; // Resetear aquí
   }
 
+  // Quitamos el listener de change antiguo para que no se dupliquen
   dropzone.addEventListener('click', () => {
-    log("Abriendo galería/archivos...");
-    fileInput.click();
-  });
-
-  fileInput.addEventListener('change', e => {
-    log("Foto seleccionada en el sistema.");
-    handleFile(e.target.files[0]);
+    window.logDebug("Abriendo galería... (si no pasa nada, selecciona la foto y espera)");
   });
 
   openLinkBtn.addEventListener('click', () => {
