@@ -2,12 +2,12 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Subir imagen + QR (ImgBB)</title>
 <style>
   :root{
     --bg:#0f172a; --card:#1e293b; --border:#475569;
-    --accent:#38bdf8; --text:#e2e8f0; --muted:#94a3b8;
+    --accent:#38bdf8; --text:#e2e8f0; --muted:#94a3b8; --error:#ef4444;
   }
   *{box-sizing:border-box;}
   html,body{height:100%;margin:0;}
@@ -29,53 +29,52 @@
   .dropzone:hover,.dropzone:focus-visible{
     border-color:var(--accent); background:#243449; outline:none;
   }
-  .dropzone.dragover{
-    border-color:var(--accent); background:#243449; transform:scale(1.01);
-  }
   .dropzone .icon{font-size:2.6rem;line-height:1;margin-bottom:12px;display:block;}
   .dropzone .main{font-size:1rem;font-weight:600;margin-bottom:6px;}
   .dropzone .sub{font-size:.85rem;color:var(--muted);}
+  /* Aceptamos cualquier tipo de imagen */
   .dropzone input[type=file]{
     position:absolute; inset:0; width:100%; height:100%;
     opacity:0; cursor:pointer;
   }
-  .status{margin-top:14px; font-size:.85rem; color:var(--muted); text-align:center; min-height:1.2em;}
+  .status{margin-top:14px; font-size:.9rem; font-weight:600; color:var(--muted); text-align:center; min-height:1.5em; padding: 0 10px;}
 
-  /* Pantalla QR */
+  /* Pantalla QR a pantalla completa */
   .qr-screen{
     position:fixed; inset:0; z-index:9999;
     background:rgba(8,12,24,.98);
     display:none; flex-direction:column;
     align-items:center; justify-content:center;
-    padding:15px; text-align:center;
-    overflow-y:auto; /* Permite scroll si la pantalla es muy pequeña */
+    padding:20px; text-align:center;
+    overflow-y:auto; 
   }
   .qr-screen.show{display:flex;}
-  .qr-screen h2{font-size:1rem; font-weight:600; color:var(--muted); margin:0 0 14px;}
+  .qr-screen h2{font-size:1.1rem; font-weight:600; color:var(--muted); margin:0 0 15px;}
   .qr-box{
-    background:#fff; padding:12px; border-radius:20px;
+    background:#fff; padding:15px; border-radius:20px;
     display:inline-block; line-height:0;
     box-shadow:0 20px 60px rgba(0,0,0,.5);
-    margin-bottom: 10px;
+    margin-bottom: 15px;
   }
-  /* El QR es un poco más pequeño para que quepan los botones en móvil */
-  .qr-box canvas{width:min(70vw, 60vh, 400px); height:auto; display:block;}
-  .qr-link{margin-top:10px; font-size:.8rem; color:var(--muted); word-break:break-all; max-width:90vw; padding: 0 10px;}
+  /* QR adaptable: no ocupa más del 55% de la altura para dejar sitio a los botones */
+  .qr-box canvas{width:min(80vw, 55vh, 400px); height:auto; display:block;}
+  .qr-link{margin-bottom:20px; font-size:.85rem; color:var(--muted); word-break:break-all; max-width:90vw;}
   
-  /* Botones adaptables a móvil */
+  /* Botones en vertical para que no se salgan de la pantalla en móvil */
   .qr-actions{
-    margin-top:15px; display:flex; gap:10px; flex-direction:column;
-    justify-content:center; width:100%; max-width:400px; z-index: 10000;
+    display:flex; gap:12px; flex-direction:column;
+    justify-content:center; width:100%; max-width:400px;
   }
   .btn{
-    padding:14px 16px; border-radius:12px; border:1px solid var(--border);
+    padding:16px; border-radius:12px; border:1px solid var(--border);
     background:var(--card); color:var(--text);
-    font-size:1rem; cursor:pointer; width: 100%;
+    font-size:1rem; font-weight:600; cursor:pointer; width: 100%;
     -webkit-tap-highlight-color:transparent;
+    transition: background 0.2s;
   }
   .btn:hover{border-color:var(--accent); color:var(--accent);}
-  .btn.primary{background:var(--accent); color:#062033; border-color:var(--accent); font-weight:600;}
-  .btn.primary:hover{background:#7dd3fc;}
+  .btn.primary{background:var(--accent); color:#062033; border-color:var(--accent);}
+  .btn.primary:hover{background:#7dd3fc; color:#062033;}
 </style>
 </head>
 <body>
@@ -85,8 +84,9 @@
   <div id="dropzone" class="dropzone" role="button" tabindex="0">
     <span class="icon">🖼️</span>
     <div class="main">Toca aquí o suelta una imagen</div>
-    <div class="sub">JPG o PNG · Se subirá a ImgBB y generará un QR</div>
-    <input id="fileInput" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+    <div class="sub">Cualquier formato de imagen · Generará un QR</div>
+    <!-- accept="image/*" permite cualquier foto del carrete -->
+    <input id="fileInput" type="file" accept="image/*">
   </div>
   <div id="status" class="status"></div>
 </div>
@@ -121,7 +121,6 @@
   // =========================================
 
   const MAX_MB = 32;
-  const TYPES = ['image/jpeg','image/png'];
 
   async function uploadToImgBB(file) {
     const formData = new FormData();
@@ -155,18 +154,29 @@
     }, function(err){
       if(err) console.error(err);
     });
-    // Ajustar el tamaño visual por CSS
     qrCanvas.style.width = '100%';
     qrCanvas.style.height = 'auto';
   }
 
   async function handleFile(file){
     if(!file) return;
-    const okType = TYPES.includes(file.type) || /\.(jpe?g|png)$/i.test(file.name);
-    if(!okType){ alert('Formato no válido. Usa JPG o PNG.'); return; }
-    if(file.size > MAX_MB*1024*1024){ alert('La imagen supera los '+MAX_MB+' MB. Usa una más pequeña.'); return; }
+    
+    // Validación flexible: si no es imagen, lo rechaza. Acepta HEIC, WEBP, etc.
+    if(!file.type.startsWith('image/') && !/\.(jpe?g|png|heic|webp|gif)$/i.test(file.name)){
+      statusDiv.style.color = 'var(--error)';
+      statusDiv.textContent = 'Por favor, selecciona un archivo de imagen válido.';
+      return; 
+    }
+    
+    if(file.size > MAX_MB*1024*1024){ 
+      statusDiv.style.color = 'var(--error)';
+      statusDiv.textContent = 'La imagen supera los '+MAX_MB+' MB. Usa una más pequeña.';
+      return; 
+    }
 
-    statusDiv.textContent = 'Subiendo imagen a ImgBB...';
+    // Mostrar estado de carga en la pantalla
+    statusDiv.style.color = 'var(--accent)';
+    statusDiv.textContent = 'Subiendo imagen a la nube... (espera)';
     dropzone.style.pointerEvents = 'none';
     dropzone.style.opacity = '0.6';
 
@@ -177,12 +187,16 @@
       qrLinkText.textContent = publicLink;
       qrScreen.classList.add('show');
       qrScreen.setAttribute('aria-hidden','false');
-      renderQR(publicLink);
+      
+      // Pequeño retraso para asegurar que el navegador móvil dibuje la pantalla antes del QR
+      setTimeout(() => {
+        renderQR(publicLink);
+      }, 100);
 
     } catch (err) {
       console.error(err);
+      statusDiv.style.color = 'var(--error)';
       statusDiv.textContent = 'Error: ' + err.message;
-      alert('No se pudo subir la imagen.\n' + err.message);
     } finally {
       dropzone.style.pointerEvents = 'auto';
       dropzone.style.opacity = '1';
@@ -197,36 +211,11 @@
   }
 
   dropzone.addEventListener('click', () => fileInput.click());
-  dropzone.addEventListener('keydown', e => {
-    if(e.key==='Enter' || e.key===' '){ e.preventDefault(); fileInput.click(); }
-  });
   fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
-
-  ['dragenter','dragover'].forEach(evt =>
-    dropzone.addEventListener(evt, e => {
-      e.preventDefault(); e.stopPropagation();
-      dropzone.classList.add('dragover');
-    })
-  );
-  ['dragleave','drop'].forEach(evt =>
-    dropzone.addEventListener(evt, e => {
-      e.preventDefault(); e.stopPropagation();
-      dropzone.classList.remove('dragover');
-    })
-  );
-  dropzone.addEventListener('drop', e => {
-    const dt = e.dataTransfer;
-    if(dt && dt.files && dt.files.length) handleFile(dt.files[0]);
-  });
-  ['dragover','drop'].forEach(evt =>
-    window.addEventListener(evt, e => e.preventDefault())
-  );
 
   openLinkBtn.addEventListener('click', () => {
     const link = qrLinkText.textContent;
-    if(link) {
-      window.open(link, '_blank');
-    }
+    if(link) window.open(link, '_blank');
   });
 
   copyLinkBtn.addEventListener('click', async () => {
