@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Subir imagen + QR (GitHub Pages)</title>
+<style>
+  :root{
+    --bg:#0f172a; --card:#1e293b; --border:#475569;
+    --accent:#38bdf8; --text:#e2e8f0; --muted:#94a3b8;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--bg); color:var(--text);
+    display:flex; align-items:center; justify-content:center;
+    padding:20px; min-height:100dvh;
+  }
+  .wrap{width:100%;max-width:520px;}
+  h1{font-size:1.2rem;text-align:center;margin:0 0 18px;font-weight:600;}
+  .dropzone{
+    position:relative; border:2px dashed var(--border);
+    border-radius:16px; background:var(--card);
+    padding:40px 20px; text-align:center; cursor:pointer;
+    transition:border-color .2s, background .2s, transform .1s;
+    -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+  }
+  .dropzone:hover,.dropzone:focus-visible{
+    border-color:var(--accent); background:#243449; outline:none;
+  }
+  .dropzone.dragover{
+    border-color:var(--accent); background:#243449; transform:scale(1.01);
+  }
+  .dropzone .icon{font-size:2.6rem;line-height:1;margin-bottom:12px;display:block;}
+  .dropzone .main{font-size:1rem;font-weight:600;margin-bottom:6px;}
+  .dropzone .sub{font-size:.85rem;color:var(--muted);}
+  .dropzone input[type=file]{
+    position:absolute; inset:0; width:100%; height:100%;
+    opacity:0; cursor:pointer;
+  }
+  .status{margin-top:14px; font-size:.85rem; color:var(--muted); text-align:center; min-height:1.2em;}
+
+  /* Pantalla QR */
+  .qr-screen{
+    position:fixed; inset:0; z-index:50;
+    background:rgba(8,12,24,.97);
+    display:none; flex-direction:column;
+    align-items:center; justify-content:center;
+    padding:24px; text-align:center;
+  }
+  .qr-screen.show{display:flex;}
+  .qr-screen h2{font-size:1rem; font-weight:600; color:var(--muted); margin:0 0 14px;}
+  .qr-box{
+    background:#fff; padding:16px; border-radius:20px;
+    display:inline-block; line-height:0;
+    box-shadow:0 20px 60px rgba(0,0,0,.5);
+  }
+  .qr-box canvas{width:min(78vw, 78vh, 520px); height:auto; display:block;}
+  .qr-link{margin-top:18px; font-size:.8rem; color:var(--muted); word-break:break-all; max-width:90vw;}
+  .qr-actions{margin-top:18px; display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%; max-width:520px;}
+  .btn{
+    padding:11px 16px; border-radius:12px; border:1px solid var(--border);
+    background:transparent; color:var(--text);
+    font-size:.9rem; cursor:pointer; flex:1 1 auto;
+  }
+  .btn:hover{border-color:var(--accent); color:var(--accent);}
+  .btn.primary{background:var(--accent); color:#062033; border-color:var(--accent); font-weight:600;}
+  .btn.primary:hover{background:#7dd3fc;}
+  .btn:disabled{opacity:.5; cursor:not-allowed;}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <h1>Selecciona o suelta una imagen</h1>
+  <div id="dropzone" class="dropzone" role="button" tabindex="0">
+    <span class="icon">🖼️</span>
+    <div class="main">Toca aquí o suelta una imagen</div>
+    <div class="sub">JPG o PNG · se subirá a GitHub y generará un QR público</div>
+    <input id="fileInput" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+  </div>
+  <div id="status" class="status"></div>
+</div>
+
+<div id="qrScreen" class="qr-screen" aria-hidden="true">
+  <h2>Escanea este QR para abrir la imagen</h2>
+  <div class="qr-box"><canvas id="qrCanvas"></canvas></div>
+  <div class="qr-link" id="qrLinkText"></div>
+  <div class="qr-actions">
+    <button class="btn primary" id="copyLinkBtn" type="button">Copiar enlace</button>
+    <button class="btn" id="closeQrBtn" type="button">Cerrar / Otra imagen</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script>
+(function(){
+  // ========== CONFIGURACIÓN (CÁMBIALA) ==========
+  const GITHUB_USER = 'TU_USUARIO';       // ej: 'juanperez'
+  const GITHUB_REPO = 'TU_REPOSITORIO';   // ej: 'mi-album'
+  const GITHUB_TOKEN = 'TU_TOKEN';        // El PAT con permisos de repo
+  // ==============================================
+
+  const dropzone   = document.getElementById('dropzone');
+  const fileInput  = document.getElementById('fileInput');
+  const statusDiv  = document.getElementById('status');
+  const qrScreen   = document.getElementById('qrScreen');
+  const qrCanvas   = document.getElementById('qrCanvas');
+  const qrLinkText = document.getElementById('qrLinkText');
+  const copyLinkBtn= document.getElementById('copyLinkBtn');
+  const closeQrBtn = document.getElementById('closeQrBtn');
+
+  const MAX_MB = 5; // Límite seguro para la API de GitHub (imágenes pequeñas)
+  const TYPES = ['image/jpeg','image/png'];
+
+  function humanSize(b){
+    if(b<1024) return b+' B';
+    if(b<1048576) return (b/1024).toFixed(1)+' KB';
+    return (b/1048576).toFixed(1)+' MB';
+  }
+  function randomId(n=8){
+    const chars='abcdefghijklmnopqrstuvwxyz0123456789';
+    let s='';
+    const a = new Uint8Array(n);
+    crypto.getRandomValues(a);
+    for(let i=0;i<n;i++) s += chars[a[i]%chars.length];
+    return s;
+  }
+
+  // Sube la imagen a GitHub usando la API de Contents
+  async function uploadToGitHub(file, id){
+    const ext = file.name.split('.').pop().toLowerCase() === 'png' ? 'png' : 'jpg';
+    const fileName = `${id}.${ext}`;
+    const path = fileName; // en la raíz del repo
+
+    // Leer archivo como Base64 (sin el prefijo data:image/...;base64,)
+    const base64Content = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result;
+        resolve(result.split(',')[1]); // solo la parte base64
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+    const url = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/contents/${path}`;
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${GITHUB_TOKEN}`,
+        'Accept': 'application/vnd.github.v3+json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        message: `Upload ${fileName}`,
+        content: base64Content,
+        branch: 'main' // o 'master' según tu repo
+      })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.message || 'Error al subir a GitHub');
+    }
+    return fileName;
+  }
+
+  // Construye el enlace público de GitHub Pages
+  function buildPublicLink(fileName){
+    // Formato: https://usuario.github.io/repositorio/archivo
+    return `https://${GITHUB_USER}.github.io/${GITHUB_REPO}/${fileName}`;
+  }
+
+  function renderQR(text){
+    if(typeof QRCode === 'undefined'){
+      qrLinkText.textContent = text;
+      alert('No se pudo cargar el generador de QR. Enlace: ' + text);
+      return;
+    }
+    QRCode.toCanvas(qrCanvas, text, {
+      width: Math.min(window.innerWidth, window.innerHeight, 520) * (window.devicePixelRatio||1),
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+      errorCorrectionLevel: 'M'
+    }, function(err){
+      if(err) console.error(err);
+    });
+    qrCanvas.style.width = 'min(78vw, 78vh, 520px)';
+    qrCanvas.style.height = 'auto';
+  }
+
+  async function handleFile(file){
+    if(!file) return;
+    const okType = TYPES.includes(file.type) || /\.(jpe?g|png)$/i.test(file.name);
+    if(!okType){ alert('Formato no válido. Usa JPG o PNG.'); return; }
+    if(file.size > MAX_MB*1024*1024){ alert('La imagen supera los '+MAX_MB+' MB. Usa una más pequeña.'); return; }
+
+    statusDiv.textContent = 'Subiendo imagen a GitHub...';
+    dropzone.style.pointerEvents = 'none';
+    dropzone.style.opacity = '0.6';
+
+    try {
+      const id = randomId(12);
+      const fileName = await uploadToGitHub(file, id);
+      const publicLink = buildPublicLink(fileName);
+
+      statusDiv.textContent = '¡Subida completada!';
+      qrLinkText.textContent = publicLink;
+      qrScreen.classList.add('show');
+      qrScreen.setAttribute('aria-hidden','false');
+      renderQR(publicLink);
+
+      // Nota: GitHub Pages puede tardar unos segundos en reflejar el archivo nuevo.
+      // Si el QR no funciona al instante, espera 1-2 minutos y recarga.
+
+    } catch (err) {
+      console.error(err);
+      statusDiv.textContent = 'Error: ' + err.message;
+      alert('No se pudo subir la imagen. Revisa la consola o tu token/repositorio.\n' + err.message);
+    } finally {
+      dropzone.style.pointerEvents = 'auto';
+      dropzone.style.opacity = '1';
+      fileInput.value = '';
+    }
+  }
+
+  function closeQr(){
+    qrScreen.classList.remove('show');
+    qrScreen.setAttribute('aria-hidden','true');
+    statusDiv.textContent = '';
+  }
+
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', e => {
+    if(e.key==='Enter' || e.key===' '){ e.preventDefault(); fileInput.click(); }
+  });
+  fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
+
+  ['dragenter','dragover'].forEach(evt =>
+    dropzone.addEventListener(evt, e => {
+      e.preventDefault(); e.stopPropagation();
+      dropzone.classList.add('dragover');
+    })
+  );
+  ['dragleave','drop'].forEach(evt =>
+    dropzone.addEventListener(evt, e => {
+      e.preventDefault(); e.stopPropagation();
+      dropzone.classList.remove('dragover');
+    })
+  );
+  dropzone.addEventListener('drop', e => {
+    const dt = e.dataTransfer;
+    if(dt && dt.files && dt.files.length) handleFile(dt.files[0]);
+  });
+  ['dragover','drop'].forEach(evt =>
+    window.addEventListener(evt, e => e.preventDefault())
+  );
+
+  copyLinkBtn.addEventListener('click', async () => {
+    const text = qrLinkText.textContent || '';
+    try{
+      await navigator.clipboard.writeText(text);
+      copyLinkBtn.textContent = '¡Copiado!';
+      setTimeout(()=> copyLinkBtn.textContent = 'Copiar enlace', 1500);
+    }catch{
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy'); ta.remove();
+      copyLinkBtn.textContent = '¡Copiado!';
+      setTimeout(()=> copyLinkBtn.textContent = 'Copiar enlace', 1500);
+    }
+  });
+
+  closeQrBtn.addEventListener('click', closeQr);
+})();
+</script>
+</body>
+</html>
